@@ -58,6 +58,35 @@ def apply_click_through(hwnd: int, enable: bool) -> None:
         pass
 
 
+_HWND_TOPMOST = -1
+_SWP_NOSIZE = 0x0001
+_SWP_NOMOVE = 0x0002
+_SWP_NOACTIVATE = 0x0010
+
+
+def reassert_topmost(hwnd: int) -> None:
+    """把窗口重新按回最顶层。
+
+    Qt 的 WindowStaysOnTopHint 只在创建时生效一次。之后只要别的东西动过
+    z-order（全屏程序退出、其他置顶窗、UAC 切换桌面、显示器休眠唤醒），
+    本窗口就可能被压下去，而且不会自己回来。So 定期重按一次。
+
+    NOACTIVATE 保证不会把焦点从用户正在用的窗口抢走。
+    """
+    try:
+        _user32.SetWindowPos(
+            hwnd,
+            _HWND_TOPMOST,
+            0,
+            0,
+            0,
+            0,
+            _SWP_NOMOVE | _SWP_NOSIZE | _SWP_NOACTIVATE,
+        )
+    except Exception:
+        pass
+
+
 class WoodfishOverlay(QWidget):
     moved = Signal(int, int)
     clicked = Signal()
@@ -102,6 +131,7 @@ class WoodfishOverlay(QWidget):
         self._skin_cache_key = (-1, False)
         self._sil: QPixmap = QPixmap()          # 皮肤剪影，用于扩散光晕
         self._sil_key = None
+        self._skin_has_alpha = True             # 最近一次加载的图是否带透明通道
         self._drag_pos: QPoint | None = None
         self._press_pos: QPoint | None = None
 
@@ -111,6 +141,13 @@ class WoodfishOverlay(QWidget):
         self._apply_size()
 
         self._holding = False
+
+        # 定期重申置顶：Qt 的 WindowStaysOnTopHint 只生效一次，
+        # 别的东西动过 z-order 之后窗口会掉下去且不会自己回来。
+        self._top_timer = QTimer(self)
+        self._top_timer.setInterval(4000)
+        self._top_timer.timeout.connect(self._keep_topmost)
+        self._top_timer.start()
 
     # ---------- 尺寸 ----------
     def _metrics(self) -> tuple[float, float]:
@@ -207,6 +244,7 @@ class WoodfishOverlay(QWidget):
         # 原样使用：用户传的是已经抠好的透明图，不做任何像素级改动。
         # 自动去白底会把主体里的白色、浅色边缘一起吃掉，得不偿失。
         setattr(self, attr, pm)
+        self._skin_has_alpha = pm.hasAlphaChannel()
         self._skin_cache_key = (-1, False)
         self._sil_key = None
         self.update()
@@ -243,6 +281,10 @@ class WoodfishOverlay(QWidget):
         self._locked = locked
         if self.isVisible():
             apply_click_through(int(self.winId()), locked)
+
+    def _keep_topmost(self) -> None:
+        if self.isVisible():
+            reassert_topmost(int(self.winId()))
 
     # ---------- 外部状态 ----------
     def set_today(self, n: int) -> None:

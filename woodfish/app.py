@@ -425,6 +425,17 @@ class WoodfishApp:
             self.overlay.show_toast("这张图读不出来", 2500)
             return
 
+        # JPG 根本没有 alpha 通道，白底一定会被画出来，辉光也会变成方块。
+        # 与其让用户对着一个白方块猜，不如当场说清楚。
+        if not self.overlay._skin_has_alpha:
+            self.overlay.show_toast("这张图没有透明通道 · 会显示成白底方块", 4200)
+            if hit:
+                self.cfg.skin_hit = str(dest)
+            else:
+                self.cfg.skin = str(dest)
+            self.cfg.save()
+            return
+
         if hit:
             self.cfg.skin_hit = str(dest)
             if not self.overlay._skin:
