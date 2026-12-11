@@ -1,0 +1,6 @@
+pynput>=1.8.2
+pygame>=2.6.1
+PySide6>=6.7
+
+# 仅打 exe 时需要
+pyinstaller>=6.10
